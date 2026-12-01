@@ -161,6 +161,18 @@ export function uploadDataset(
     return requestJson('/datasets', { method: 'POST', body });
 }
 
+export async function downloadJobExport(jobId: string): Promise<{ blob: Blob; filename: string }> {
+    const response = await authenticatedFetch(`/jobs/${encodeURIComponent(jobId)}/export`);
+    if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        const detail = payload && typeof payload === 'object' && 'detail' in payload
+            ? (payload as { detail: unknown }).detail
+            : `Request failed (${response.status})`;
+        throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    }
+    return { blob: await response.blob(), filename: `data-dj-${jobId}.zip` };
+}
+
 export async function createEmbedding(request: EmbeddingRequest): Promise<EmbeddingCsvDownload> {
     const response = await authenticatedFetch('/embeddings', {
         method: 'POST',

@@ -1,6 +1,7 @@
 import Papa from 'papaparse';
 import {
     checkHealth,
+    downloadJobExport,
     getJobStatus,
     submitJob,
     type Algorithm,
@@ -335,6 +336,23 @@ function delay(milliseconds: number): Promise<void> {
     return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
+async function downloadZip(jobId: string, button: HTMLButtonElement): Promise<void> {
+    button.disabled = true;
+    try {
+        const { blob, filename } = await downloadJobExport(jobId);
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = filename;
+        anchor.click();
+        URL.revokeObjectURL(url);
+    } catch (error) {
+        setError(error instanceof Error ? error.message : 'Could not download the export.');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function pollJobStatus(jobId: string): Promise<void> {
     while (true) {
         await delay(2500);
@@ -348,7 +366,11 @@ async function pollJobStatus(jobId: string): Promise<void> {
                     const link = document.createElement('a');
                     link.href = `./index.html?job=${encodeURIComponent(job.job_id)}`;
                     link.textContent = 'Open completed runs in the visualizer';
-                    jobArtifact.replaceChildren(link);
+                    const zipButton = document.createElement('button');
+                    zipButton.type = 'button';
+                    zipButton.textContent = 'Download results (ZIP)';
+                    zipButton.addEventListener('click', () => void downloadZip(job.job_id, zipButton));
+                    jobArtifact.replaceChildren(link, ' ', zipButton);
                 } else {
                     jobArtifact.textContent = 'Job completed, but no artifact path was recorded.';
                 }
