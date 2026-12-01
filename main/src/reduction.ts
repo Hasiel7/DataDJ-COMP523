@@ -1,6 +1,7 @@
 import Papa from 'papaparse';
 import {
     checkHealth,
+    downloadJobExport,
     getJobStatus,
     submitJob,
     type Algorithm,
@@ -313,7 +314,7 @@ async function queueBatchJob(): Promise<void> {
         });
 
         jobInstructions.classList.remove('hidden');
-        jobMessage.textContent = `Job ${submitted.job_id} is queued. Run the command below in a backend terminal.`;
+        jobMessage.textContent = `Job ${submitted.job_id} is queued. A cloud worker can process it automatically; use the command below only for a local worker.`;
         workerCommand.textContent =
             `Push-Location backend; uv run --project . python -m app.worker_cli ${submitted.job_id}; Pop-Location`;
         jobArtifact.textContent = '';
@@ -335,6 +336,23 @@ function delay(milliseconds: number): Promise<void> {
     return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
+async function downloadZip(jobId: string, button: HTMLButtonElement): Promise<void> {
+    button.disabled = true;
+    try {
+        const { blob, filename } = await downloadJobExport(jobId);
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = filename;
+        anchor.click();
+        URL.revokeObjectURL(url);
+    } catch (error) {
+        setError(error instanceof Error ? error.message : 'Could not download the export.');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function pollJobStatus(jobId: string): Promise<void> {
     while (true) {
         await delay(2500);
@@ -344,9 +362,18 @@ async function pollJobStatus(jobId: string): Promise<void> {
 
             if (job.status === 'succeeded') {
                 jobMessage.textContent = 'Job completed successfully.';
-                jobArtifact.textContent = job.artifact_path
-                    ? `Package available on the backend machine: ${job.artifact_path}`
-                    : 'Job completed, but no artifact path was recorded.';
+                if (job.artifact_path) {
+                    const link = document.createElement('a');
+                    link.href = `./index.html?job=${encodeURIComponent(job.job_id)}`;
+                    link.textContent = 'Open completed runs in the visualizer';
+                    const zipButton = document.createElement('button');
+                    zipButton.type = 'button';
+                    zipButton.textContent = 'Download results (ZIP)';
+                    zipButton.addEventListener('click', () => void downloadZip(job.job_id, zipButton));
+                    jobArtifact.replaceChildren(link, ' ', zipButton);
+                } else {
+                    jobArtifact.textContent = 'Job completed, but no artifact path was recorded.';
+                }
                 return;
             }
             if (job.status === 'failed' || job.status === 'cancelled') {

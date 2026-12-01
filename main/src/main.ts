@@ -11,6 +11,8 @@ import { initAxes } from './axes';
 import * as midi from './midi'
 import * as toast from './toast';
 import * as auth from './auth';
+import { getJobBatch, uploadBatchCsv } from './reduction-api';
+import { clearRemoteBatch, initRemoteBatch } from './runs';
 
 window.onerror = (msg) => {
     toast.newError(`Something went wrong: ${msg}`)
@@ -76,6 +78,91 @@ inputEl.addEventListener('change', async () => {
     await openFile(file)
 })
 initSamples(openFile)
+
+auth.onAuthChange(() => {
+    if (clearRemoteBatch()) {
+        fileNameEl.textContent = fileNameEl.title = '';
+        emptyStateEl.classList.remove('hidden');
+    }
+});
+
+const jobToOpen = new URLSearchParams(window.location.search).get('job');
+async function openCompletedJob(jobId: string) {
+    const userId = auth.getUser()?.id;
+    if (!userId) return;
+    try {
+        const manifest = await getJobBatch(jobId);
+        if (auth.getUser()?.id !== userId) return;
+        initRemoteBatch(jobId, manifest, 'job');
+        fileNameEl.textContent = fileNameEl.title = `${manifest.dataset.filename} · ${manifest.runs.length} runs`;
+        emptyStateEl.classList.add('hidden');
+    } catch (error) {
+        toast.newError(error instanceof Error ? error.message : 'Could not load the job.');
+    }
+}
+if (jobToOpen) {
+    if (auth.getUser()) void openCompletedJob(jobToOpen);
+    else toast.newMessage('Sign in to open this job.');
+    auth.onAuthChange((user) => {
+        if (user) void openCompletedJob(jobToOpen);
+    });
+}
+
+const openBatchButton = document.getElementById('open-batch-btn') as HTMLButtonElement;
+const batchDialog = document.getElementById('batch-dialog') as HTMLDialogElement;
+const batchForm = document.getElementById('batch-form') as HTMLFormElement;
+const batchFileInput = document.getElementById('batch-file') as HTMLInputElement;
+const batchCancel = document.getElementById('batch-cancel') as HTMLButtonElement;
+const batchSubmit = document.getElementById('batch-submit') as HTMLButtonElement;
+const batchProgress = document.getElementById('batch-progress') as HTMLProgressElement;
+const batchProgressLabel = document.getElementById('batch-progress-label') as HTMLParagraphElement;
+const batchError = document.getElementById('batch-error') as HTMLParagraphElement;
+openBatchButton.addEventListener('click', () => {
+    batchForm.reset();
+    batchProgress.classList.add('hidden');
+    batchProgressLabel.textContent = '';
+    batchError.classList.add('hidden');
+    batchDialog.showModal();
+    batchFileInput.focus();
+});
+batchCancel.addEventListener('click', () => batchDialog.close());
+batchForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const file = batchFileInput.files?.[0];
+    if (!file) return;
+    openBatchButton.disabled = true;
+    batchSubmit.disabled = true;
+    batchCancel.disabled = true;
+    batchProgress.classList.remove('hidden');
+    batchProgress.value = 0;
+    batchError.classList.add('hidden');
+    const userId = auth.getUser()?.id;
+    try {
+        batchProgressLabel.textContent = `Uploading ${(file.size / 1024 / 1024).toFixed(1)} MiB…`;
+        const catalog = await uploadBatchCsv(file, (loaded, total) => {
+            batchProgress.value = total > 0 ? loaded / total * 100 : 0;
+            batchProgressLabel.textContent = loaded < total
+                ? `Uploading ${(loaded / 1024 / 1024).toFixed(1)} of ${(total / 1024 / 1024).toFixed(1)} MiB`
+                : 'Upload complete. Indexing runs…';
+        });
+        if (auth.getUser()?.id !== userId) {
+            throw new Error('Your account changed while the batch was uploading.');
+        }
+        initRemoteBatch(catalog.batch_id, catalog);
+        batchDialog.close();
+        fileNameEl.textContent = fileNameEl.title = `${catalog.filename} · ${catalog.runs.length} runs`;
+        emptyStateEl.classList.add('hidden');
+    } catch (error) {
+        const message = error instanceof Error ? error.message : 'Could not import batch CSV.';
+        batchError.textContent = message;
+        batchError.classList.remove('hidden');
+        toast.newError(message);
+    } finally {
+        openBatchButton.disabled = false;
+        batchSubmit.disabled = false;
+        batchCancel.disabled = false;
+    }
+});
 
 const originalColumnSearch = document.getElementById('original-column-search') as HTMLInputElement;
 const originalColumnList = document.getElementById('original-column-list') as HTMLDivElement;
