@@ -42,23 +42,58 @@ uv can download it if it is not installed locally.
 
 ## Install and Run
 
-From the repository root in PowerShell, initialize/sync the backend and start it:
+Open the cloned repository in Visual Studio Code. Run the following commands
+from the repository root in PowerShell, using three separate terminals.
+
+### Terminal 1: Backend
+
+Install the backend dependencies, initialize the local database, and start the API:
 
 ```powershell
 uv sync --project backend --dev
+uv run --directory backend alembic upgrade head
 uv run --project backend uvicorn app.main:app --reload --app-dir backend
 ```
 
-In another terminal, install and run the existing frontend:
+The database initialization command is safe to run repeatedly. Leave the backend
+running while starting the frontend.
+
+### Terminal 2: Frontend
+
+Install the frontend dependencies and start the Vite development server:
 
 ```powershell
 npm --prefix main ci
 npm --prefix main run dev
 ```
 
+### Terminal 3: Background Worker
+
+Start the background worker to process queued batch reduction jobs locally:
+
+```powershell
+uv run --directory backend python -m app.worker_cli --max-workers 3
+```
+
+### Accessing DataDJ
+
 The Vite app runs at `http://localhost:8080`. The API runs at
 `http://127.0.0.1:8000`, with OpenAPI docs at `/docs`. CORS permits the Vite
 development origins on `localhost:8080` and `127.0.0.1:8080`.
+Create a local account or sign in to use the authenticated API features,
+including the Reduction Lab and batch jobs.
+
+### Stopping and Restarting
+
+Keep all three terminals running for full local functionality. Press `Ctrl+C`
+in each terminal to stop the application. To restart, run the server and worker
+startup commands again in separate terminals. Dependency installation is only
+needed on initial setup or when dependencies change. Run the database migration
+again when updating the repository to apply any new migrations.
+
+These instructions use the default local storage and database configuration.
+For cloud deployment and advanced backend configuration, see
+[backend/README.md](backend/README.md).
 
 Upload CSV files with `POST /api/datasets` and retrieve metadata with
 `GET /api/datasets/{dataset_id}`. The upload can specify a `label_column`,
